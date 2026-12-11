@@ -1,0 +1,3 @@
+-keepattributes *Annotation*
+-keep class com.akiracode.app.data.** { *; }
+-keep class kotlinx.serialization.** { *; }

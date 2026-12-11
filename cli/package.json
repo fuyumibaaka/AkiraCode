@@ -1,0 +1,12 @@
+{
+  "name": "akiracode-cli",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "AkiraCode Companion CLI — autonomous AI coding agent with custom Base URL, API Key, auto-loaded models, tools, and SKILL.md support",
+  "bin": {
+    "akiracode": "./akiracode.mjs"
+  },
+  "scripts": {
+    "start": "node akiracode.mjs"
+  }
+}
