@@ -7,6 +7,8 @@ import com.akiracode.app.runtime.ShellExecutor
 import com.akiracode.app.skills.SkillManager
 import com.akiracode.app.tools.BrowserController
 import com.akiracode.app.tools.FileTools
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -16,7 +18,11 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 class ToolRegistry(
     private val shellExecutor: ShellExecutor,
@@ -25,6 +31,11 @@ class ToolRegistry(
     private val skillManager: SkillManager
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val downloadClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
 
     fun openAiToolSchemas(): JsonArray = buildJsonArray {
         add(toolSchema("read_file", "Read lines from a file in workspace.", mapOf(
@@ -91,6 +102,11 @@ class ToolRegistry(
         add(toolSchema("read_skill", "Read full SKILL.md instructions for an installed skill by name.", mapOf(
             "name" to "Skill name from active skills catalog"
         ), listOf("name")))
+
+        add(toolSchema("download_file", "Download any URL directly to a local file using Android native DNS/TLS (OkHttp).", mapOf(
+            "url" to "HTTP/HTTPS URL to download",
+            "dest_path" to "Destination path (relative to workspace or absolute)"
+        ), listOf("url", "dest_path")))
     }
 
     suspend fun execute(
@@ -173,6 +189,31 @@ class ToolRegistry(
                     "Created ${type.name} artifact '${str("title")}' (id=$artId)"
                 }
                 "read_skill" -> skillManager.readSkillContent(str("name"))
+                "download_file" -> {
+                    val url = str("url")
+                    val dest = str("dest_path")
+                    if (url.isBlank() || dest.isBlank()) {
+                        "Error: Missing required parameters 'url' or 'dest_path'"
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            val targetFile = FileTools.resolvePath(workspace, dest)
+                            targetFile.parentFile?.mkdirs()
+                            val req = Request.Builder().url(url).build()
+                            downloadClient.newCall(req).execute().use { resp ->
+                                if (!resp.isSuccessful) {
+                                    error("HTTP ${resp.code} downloading $url")
+                                }
+                                val body = resp.body ?: error("Empty body")
+                                body.byteStream().use { input ->
+                                    FileOutputStream(targetFile).use { output ->
+                                        input.copyTo(output)
+                                    }
+                                }
+                            }
+                            "Downloaded $url -> ${targetFile.absolutePath} (${targetFile.length()} bytes)"
+                        }
+                    }
+                }
                 else -> "Error: Unknown tool '$toolName'"
             }
         }.getOrElse { err ->

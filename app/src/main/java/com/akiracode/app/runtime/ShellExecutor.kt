@@ -49,15 +49,36 @@ class ShellExecutor(private val context: Context) {
 
         val tmpDir = File(context.cacheDir, "tmp").apply { mkdirs() }
         val libDir = File(prefixDir, "lib")
+        val certPem = File(prefixDir, "etc/tls/cert.pem")
+        val opensslCnf = File(prefixDir, "etc/tls/openssl.cnf")
+        val aptConf = File(prefixDir, "etc/apt/apt.conf")
+        val termuxExec = File(libDir, "libtermux-exec.so")
+
         return buildMap {
             put("HOME", homeDir.absolutePath)
+            put("CURL_HOME", homeDir.absolutePath)
             put("PREFIX", prefixDir.absolutePath)
             put("TMPDIR", tmpDir.absolutePath)
             put("PATH", path)
             put("TERM", "xterm-256color")
             put("LANG", "en_US.UTF-8")
+            put("GIT_CONFIG_NOSYSTEM", "1")
             if (libDir.exists()) {
                 put("LD_LIBRARY_PATH", libDir.absolutePath)
+            }
+            if (termuxExec.exists()) {
+                put("LD_PRELOAD", termuxExec.absolutePath)
+            }
+            if (certPem.exists()) {
+                put("CURL_CA_BUNDLE", certPem.absolutePath)
+                put("SSL_CERT_FILE", certPem.absolutePath)
+                put("GIT_SSL_CAINFO", certPem.absolutePath)
+            }
+            if (opensslCnf.exists()) {
+                put("OPENSSL_CONF", opensslCnf.absolutePath)
+            }
+            if (aptConf.exists()) {
+                put("APT_CONFIG", aptConf.absolutePath)
             }
         }
     }
@@ -65,7 +86,7 @@ class ShellExecutor(private val context: Context) {
     suspend fun run(
         command: String,
         cwd: String = homeDir.absolutePath,
-        timeoutMs: Long = 60_000L,
+        timeoutMs: Long = 120_000L,
         onLine: ((String) -> Unit)? = null
     ): ShellResult = withContext(Dispatchers.IO) {
         val shellBin = File(binDir, "bash").takeIf { it.exists() && it.canExecute() }?.absolutePath

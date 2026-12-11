@@ -38,6 +38,7 @@ class AkiraApp : Application() {
         providerStore = ProviderStore(this)
         shellExecutor = ShellExecutor(this)
         bootstrapManager = BootstrapManager(this)
+        bootstrapManager.repairIfInstalled()
         browserController = BrowserController(this)
         skillManager = SkillManager(this)
         llmClient = OpenAICompatClient()
