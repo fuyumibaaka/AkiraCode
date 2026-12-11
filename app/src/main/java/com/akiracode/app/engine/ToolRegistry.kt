@@ -3,6 +3,8 @@ package com.akiracode.app.engine
 import com.akiracode.app.data.ArtifactDao
 import com.akiracode.app.data.ArtifactEntity
 import com.akiracode.app.data.ArtifactType
+import com.akiracode.app.data.ProviderStore
+import com.akiracode.app.runtime.ElevatedExecutor
 import com.akiracode.app.runtime.ShellExecutor
 import com.akiracode.app.skills.SkillManager
 import com.akiracode.app.tools.BrowserController
@@ -26,6 +28,8 @@ import java.util.concurrent.TimeUnit
 
 class ToolRegistry(
     private val shellExecutor: ShellExecutor,
+    private val elevatedExecutor: ElevatedExecutor,
+    private val providerStore: ProviderStore,
     private val browserController: BrowserController,
     private val artifactDao: ArtifactDao,
     private val skillManager: SkillManager
@@ -107,6 +111,11 @@ class ToolRegistry(
             "url" to "HTTP/HTTPS URL to download",
             "dest_path" to "Destination path (relative to workspace or absolute)"
         ), listOf("url", "dest_path")))
+
+        add(toolSchema("run_elevated", "Run an elevated Android command via Shizuku (rish, uid=2000) or Root (su, uid=0). Only works when the user explicitly enabled Shizuku or Root in Settings.", mapOf(
+            "mode" to "Either 'shizuku' or 'root'",
+            "command" to "Shell command to run with elevated privileges"
+        ), listOf("mode", "command")))
     }
 
     suspend fun execute(
@@ -212,6 +221,21 @@ class ToolRegistry(
                             }
                             "Downloaded $url -> ${targetFile.absolutePath} (${targetFile.length()} bytes)"
                         }
+                    }
+                }
+                "run_elevated" -> {
+                    val mode = str("mode").lowercase()
+                    val cmd = str("command")
+                    if (cmd.isBlank()) {
+                        "Error: Missing required parameter 'command'"
+                    } else {
+                        val profile = providerStore.profile.value
+                        val res = when (mode) {
+                            "shizuku", "rish" -> elevatedExecutor.runShizuku(profile, cmd)
+                            "root", "su" -> elevatedExecutor.runRoot(profile, cmd)
+                            else -> return "Error: Invalid mode '$mode'. Use 'shizuku' or 'root'."
+                        }
+                        "Elevated ($mode) exit code: ${res.exitCode}\n${res.combinedOutput()}"
                     }
                 }
                 else -> "Error: Unknown tool '$toolName'"

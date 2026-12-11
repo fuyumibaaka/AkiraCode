@@ -70,7 +70,8 @@ class OpenAICompatClient {
         model: String,
         messages: JsonArray,
         tools: JsonArray,
-        onDelta: (String) -> Unit
+        onDelta: (String) -> Unit,
+        onReasoningDelta: (String) -> Unit = {}
     ): Result<LlmResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val url = "${normalizeBaseUrl(profile.baseUrl)}/chat/completions"
@@ -128,6 +129,13 @@ class OpenAICompatClient {
                         val choices = chunk["choices"]?.jsonArray ?: continue
                         val first = choices.firstOrNull()?.jsonObject ?: continue
                         val delta = first["delta"]?.jsonObject ?: continue
+
+                        val reasoningEl = delta["reasoning_content"] ?: delta["reasoning"]
+                        reasoningEl?.let { r ->
+                            if (r is JsonPrimitive && r.isString && r.content.isNotEmpty()) {
+                                onReasoningDelta(r.content)
+                            }
+                        }
 
                         delta["content"]?.let { c ->
                             if (c is JsonPrimitive && c.isString) {

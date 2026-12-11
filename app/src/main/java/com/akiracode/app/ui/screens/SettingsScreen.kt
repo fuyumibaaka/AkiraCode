@@ -20,6 +20,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -28,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -254,6 +256,111 @@ fun SettingsScreen(
                     OutlinedButton(onClick = onRequestAllFilesAccess) {
                         Text("Izin Semua File")
                     }
+                }
+            }
+        }
+
+        // Opt-in Elevated Access (Shizuku rish & Root su)
+        var rishPathInput by remember(profile.rishPath) { mutableStateOf(profile.rishPath) }
+        var elevatedTestOutput by remember { mutableStateOf("") }
+        val elevatedStatus = remember(profile.rishPath, elevatedTestOutput) {
+            app.elevatedExecutor.detectStatus(profile.rishPath)
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = AkiraSurface),
+            border = BorderStroke(1.dp, AkiraBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Akses Elevated (Opsional: Shizuku & Root)", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Aktifkan hanya jika ingin agen menjalankan perintah `pm`, `logcat`, `Android/data`, atau `su` lewat tool `run_elevated`.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AkiraTextSecondary
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Izinkan Shizuku (rish)", fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "App Shizuku: ${if (elevatedStatus.shizukuAppInstalled) "Terpasang" else "Tidak ada"} · rish: ${elevatedStatus.rishFoundPath ?: "belum ditemukan"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (elevatedStatus.rishFoundPath != null) AkiraGreen else AkiraTextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = profile.allowShizuku,
+                        onCheckedChange = { checked ->
+                            app.providerStore.updateProfile { it.copy(allowShizuku = checked) }
+                        }
+                    )
+                }
+
+                if (profile.allowShizuku) {
+                    OutlinedTextField(
+                        value = rishPathInput,
+                        onValueChange = {
+                            rishPathInput = it
+                            app.providerStore.updateProfile { p -> p.copy(rishPath = it.trim()) }
+                        },
+                        label = { Text("Path rish kustom (kosong = auto files/usr/bin/rish)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Izinkan Root (su)", fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "Binary su: ${elevatedStatus.suFoundPath ?: "tidak terdeteksi"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (elevatedStatus.suFoundPath != null) AkiraGreen else AkiraTextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = profile.allowRoot,
+                        onCheckedChange = { checked ->
+                            app.providerStore.updateProfile { it.copy(allowRoot = checked) }
+                        }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = profile.allowShizuku,
+                        onClick = {
+                            elevatedTestOutput = "Menguji Shizuku..."
+                            scope.launch {
+                                val res = app.elevatedExecutor.runShizuku(profile, "id")
+                                elevatedTestOutput = "Shizuku (exit ${res.exitCode}): ${res.combinedOutput(300)}"
+                            }
+                        }
+                    ) { Text("Tes Shizuku") }
+
+                    OutlinedButton(
+                        enabled = profile.allowRoot,
+                        onClick = {
+                            elevatedTestOutput = "Menguji Root..."
+                            scope.launch {
+                                val res = app.elevatedExecutor.runRoot(profile, "id")
+                                elevatedTestOutput = "Root (exit ${res.exitCode}): ${res.combinedOutput(300)}"
+                            }
+                        }
+                    ) { Text("Tes Root") }
+                }
+
+                if (elevatedTestOutput.isNotBlank()) {
+                    Text(elevatedTestOutput, style = MaterialTheme.typography.bodySmall, color = AkiraAccent)
                 }
             }
         }

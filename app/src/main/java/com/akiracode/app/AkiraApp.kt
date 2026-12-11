@@ -7,6 +7,7 @@ import com.akiracode.app.engine.AgentSupervisor
 import com.akiracode.app.engine.OpenAICompatClient
 import com.akiracode.app.engine.ToolRegistry
 import com.akiracode.app.runtime.BootstrapManager
+import com.akiracode.app.runtime.ElevatedExecutor
 import com.akiracode.app.runtime.ShellExecutor
 import com.akiracode.app.skills.SkillManager
 import com.akiracode.app.tools.BrowserController
@@ -18,6 +19,8 @@ class AkiraApp : Application() {
     lateinit var providerStore: ProviderStore
         private set
     lateinit var shellExecutor: ShellExecutor
+        private set
+    lateinit var elevatedExecutor: ElevatedExecutor
         private set
     lateinit var bootstrapManager: BootstrapManager
         private set
@@ -37,6 +40,7 @@ class AkiraApp : Application() {
         database = AkiraDatabase.build(this)
         providerStore = ProviderStore(this)
         shellExecutor = ShellExecutor(this)
+        elevatedExecutor = ElevatedExecutor(this, shellExecutor)
         bootstrapManager = BootstrapManager(this)
         bootstrapManager.repairIfInstalled()
         browserController = BrowserController(this)
@@ -44,6 +48,8 @@ class AkiraApp : Application() {
         llmClient = OpenAICompatClient()
         toolRegistry = ToolRegistry(
             shellExecutor = shellExecutor,
+            elevatedExecutor = elevatedExecutor,
+            providerStore = providerStore,
             browserController = browserController,
             artifactDao = database.artifactDao(),
             skillManager = skillManager

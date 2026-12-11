@@ -31,6 +31,19 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+enum class AgentActivityPhase {
+    THINKING,
+    WORKING,
+    TOOL
+}
+
+data class AgentActivityState(
+    val phase: AgentActivityPhase,
+    val label: String,
+    val reasoningText: String = "",
+    val startedAtMs: Long = System.currentTimeMillis()
+)
+
 class AgentSupervisor(
     private val context: Context,
     private val sessionDao: AgentSessionDao,
@@ -49,6 +62,9 @@ class AgentSupervisor(
 
     private val _streamingBuffers = MutableStateFlow<Map<String, String>>(emptyMap())
     val streamingBuffers: StateFlow<Map<String, String>> = _streamingBuffers.asStateFlow()
+
+    private val _agentActivity = MutableStateFlow<Map<String, AgentActivityState>>(emptyMap())
+    val agentActivity: StateFlow<Map<String, AgentActivityState>> = _agentActivity.asStateFlow()
 
     suspend fun createSession(
         title: String,
@@ -117,6 +133,7 @@ class AgentSupervisor(
         scope.launch {
             sessionDao.updateStatus(sessionId, AgentStatus.IDLE.name, "Dihentikan pengguna")
             clearStream(sessionId)
+            clearActivity(sessionId)
             syncForegroundService()
         }
     }
@@ -144,6 +161,7 @@ class AgentSupervisor(
 
         skillManager.reload(session.workspacePath)
         sessionDao.updateStatus(session.id, AgentStatus.RUNNING.name, "Model: $model")
+        setActivity(session.id, AgentActivityPhase.THINKING, "Thinking")
         syncForegroundService()
 
         try {
@@ -154,13 +172,20 @@ class AgentSupervisor(
                 val history = messageDao.getBySession(session.id)
                 val apiMessages = buildApiMessages(session, history)
                 clearStream(session.id)
+                setActivity(session.id, AgentActivityPhase.THINKING, "Thinking")
 
                 val result = llmClient.streamChatCompletion(
                     profile = profile,
                     model = model,
                     messages = apiMessages,
                     tools = toolsSchema,
-                    onDelta = { delta -> appendStream(session.id, delta) }
+                    onDelta = { delta ->
+                        setActivity(session.id, AgentActivityPhase.WORKING, "Working", preserveStart = true)
+                        appendStream(session.id, delta)
+                    },
+                    onReasoningDelta = { rDelta ->
+                        appendReasoning(session.id, rDelta)
+                    }
                 )
 
                 val response = result.getOrElse { err ->
@@ -195,6 +220,7 @@ class AgentSupervisor(
                 val executedCalls = mutableListOf<ToolCallRecord>()
                 for (tc in response.toolCalls) {
                     sessionDao.updateStatus(session.id, AgentStatus.RUNNING.name, "Menjalankan ${tc.name}...")
+                    setActivity(session.id, AgentActivityPhase.TOOL, "Running ${tc.name}", preserveStart = true)
                     val output = toolRegistry.execute(
                         sessionId = session.id,
                         workspace = session.workspacePath,
@@ -231,15 +257,24 @@ class AgentSupervisor(
         } finally {
             runningJobs.remove(session.id)
             clearStream(session.id)
+            clearActivity(session.id)
             syncForegroundService()
         }
     }
 
     private fun buildApiMessages(session: AgentSessionEntity, history: List<ChatMessageEntity>): JsonArray {
+        val profile = providerStore.profile.value
         val systemPrompt = buildString {
             appendLine("You are AkiraCode, an autonomous AI coding agent running natively on Android.")
             appendLine("Active workspace: ${session.workspacePath}")
-            appendLine("Use your tools (read_file, write_file, replace_in_file, list_dir, search_files, run_command, browser_*, create_artifact, read_skill) to plan, edit code, run terminal commands, and verify work.")
+            appendLine("Use your tools (read_file, write_file, replace_in_file, list_dir, search_files, run_command, download_file, browser_*, create_artifact, read_skill) to plan, edit code, run terminal commands, and verify work.")
+            if (profile.allowShizuku || profile.allowRoot) {
+                val modes = buildList {
+                    if (profile.allowShizuku) add("shizuku")
+                    if (profile.allowRoot) add("root")
+                }.joinToString(", ")
+                appendLine("Elevated execution enabled by user: $modes (use `run_elevated` tool).")
+            }
             appendLine("Create concise PLAN/DIFF/SCREENSHOT artifacts for substantial tasks so the user can review and comment.")
             val skillsCatalog = skillManager.buildPromptCatalog()
             if (skillsCatalog.isNotBlank()) {
@@ -353,6 +388,42 @@ class AgentSupervisor(
             val current = _streamingBuffers.value.toMutableMap()
             current.remove(sessionId)
             _streamingBuffers.value = current
+        }
+    }
+
+    private fun setActivity(
+        sessionId: String,
+        phase: AgentActivityPhase,
+        label: String,
+        preserveStart: Boolean = false
+    ) {
+        val current = _agentActivity.value.toMutableMap()
+        val existing = current[sessionId]
+        current[sessionId] = AgentActivityState(
+            phase = phase,
+            label = label,
+            reasoningText = existing?.reasoningText.orEmpty(),
+            startedAtMs = if (preserveStart && existing != null) existing.startedAtMs else System.currentTimeMillis()
+        )
+        _agentActivity.value = current
+    }
+
+    private fun appendReasoning(sessionId: String, delta: String) {
+        val current = _agentActivity.value.toMutableMap()
+        val existing = current[sessionId] ?: AgentActivityState(AgentActivityPhase.THINKING, "Thinking")
+        current[sessionId] = existing.copy(
+            phase = AgentActivityPhase.THINKING,
+            label = "Thinking",
+            reasoningText = (existing.reasoningText + delta).takeLast(4000)
+        )
+        _agentActivity.value = current
+    }
+
+    private fun clearActivity(sessionId: String) {
+        if (_agentActivity.value.containsKey(sessionId)) {
+            val current = _agentActivity.value.toMutableMap()
+            current.remove(sessionId)
+            _agentActivity.value = current
         }
     }
 

@@ -30,7 +30,10 @@ data class ProviderProfile(
     val fastModel: String = "",
     val visionModel: String = "",
     val temperature: Float = 0.2f,
-    val maxTokens: Int = 0 // 0 = unlimited (omit max_tokens, use full model limit)
+    val maxTokens: Int = 0, // 0 = unlimited (omit max_tokens, use full model limit)
+    val allowShizuku: Boolean = false,
+    val allowRoot: Boolean = false,
+    val rishPath: String = ""
 )
 
 @Serializable
