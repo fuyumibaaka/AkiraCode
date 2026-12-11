@@ -79,7 +79,9 @@ class OpenAICompatClient {
                 put("messages", messages)
                 put("stream", true)
                 put("temperature", profile.temperature)
-                put("max_tokens", profile.maxTokens)
+                if (profile.maxTokens > 0) {
+                    put("max_tokens", profile.maxTokens)
+                }
                 if (tools.isNotEmpty()) {
                     put("tools", tools)
                     put("tool_choice", "auto")

@@ -61,6 +61,7 @@ fun SettingsScreen(
     var planningModel by remember(profile.planningModel) { mutableStateOf(profile.planningModel) }
     var fastModel by remember(profile.fastModel) { mutableStateOf(profile.fastModel) }
     var visionModel by remember(profile.visionModel) { mutableStateOf(profile.visionModel) }
+    var maxTokensInput by remember(profile.maxTokens) { mutableStateOf(profile.maxTokens.toString()) }
 
     Column(
         modifier = Modifier
@@ -124,6 +125,8 @@ fun SettingsScreen(
                     }
 
                     OutlinedButton(onClick = {
+                        val parsedMax = maxTokensInput.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
+                        maxTokensInput = parsedMax.toString()
                         app.providerStore.updateProfile {
                             it.copy(
                                 baseUrl = baseUrl.trim(),
@@ -132,7 +135,8 @@ fun SettingsScreen(
                                 codingModel = codingModel.trim(),
                                 planningModel = planningModel.trim(),
                                 fastModel = fastModel.trim(),
-                                visionModel = visionModel.trim()
+                                visionModel = visionModel.trim(),
+                                maxTokens = parsedMax
                             )
                         }
                         statusMsg = "Konfigurasi tersimpan."
@@ -149,6 +153,14 @@ fun SettingsScreen(
                     value = selectedModel,
                     onValueChange = { selectedModel = it },
                     label = { Text("Model Utama (Default)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = maxTokensInput,
+                    onValueChange = { maxTokensInput = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Max Tokens (0 = tanpa batas / ikut limit model)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
