@@ -101,16 +101,30 @@ class ToolRegistry(
     ): String {
         val args: JsonObject = runCatching {
             json.parseToJsonElement(argumentsJson.ifBlank { "{}" }).jsonObject
-        }.getOrElse { buildJsonObject {} }
+        }.getOrElse { parseErr ->
+            return "Error: Invalid or truncated JSON arguments for '$toolName' (${parseErr.message}). If writing a large file, split it into smaller writes or use replace_in_file."
+        }
 
         fun str(key: String): String = args[key]?.jsonPrimitive?.content.orEmpty()
         fun intOrNull(key: String): Int? = args[key]?.jsonPrimitive?.intOrNull
 
         return runCatching {
             when (toolName) {
-                "read_file" -> FileTools.readFile(workspace, str("path"), intOrNull("start_line"), intOrNull("end_line"))
-                "write_file" -> FileTools.writeFile(workspace, str("path"), str("content"))
-                "replace_in_file" -> FileTools.replaceInFile(workspace, str("path"), str("target"), str("replacement"))
+                "read_file" -> {
+                    val p = str("path")
+                    if (p.isBlank()) "Error: Missing required parameter 'path'"
+                    else FileTools.readFile(workspace, p, intOrNull("start_line"), intOrNull("end_line"))
+                }
+                "write_file" -> {
+                    val p = str("path")
+                    if (p.isBlank()) "Error: Missing required parameter 'path'"
+                    else FileTools.writeFile(workspace, p, str("content"))
+                }
+                "replace_in_file" -> {
+                    val p = str("path")
+                    if (p.isBlank()) "Error: Missing required parameter 'path'"
+                    else FileTools.replaceInFile(workspace, p, str("target"), str("replacement"))
+                }
                 "list_dir" -> FileTools.listDir(workspace, str("path").ifBlank { "." })
                 "search_files" -> FileTools.searchFiles(workspace, str("query"), str("path").ifBlank { "." })
                 "run_command" -> {

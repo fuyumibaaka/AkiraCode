@@ -1,10 +1,6 @@
 package com.akiracode.app.ui.screens
 
-import android.annotation.SuppressLint
-import android.webkit.ConsoleMessage
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,7 +42,6 @@ import com.akiracode.app.ui.theme.AkiraSurface
 import com.akiracode.app.ui.theme.AkiraTextSecondary
 import kotlinx.coroutines.launch
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun BrowserQaScreen(
     browserController: BrowserController
@@ -55,16 +51,15 @@ fun BrowserQaScreen(
     val consoleLogs by browserController.consoleLogs.collectAsState()
     var urlInput by remember(currentUrl) { mutableStateOf(currentUrl) }
     var captureStatus by remember { mutableStateOf("") }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var containerRef by remember { mutableStateOf<FrameLayout?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.let { browserController.detachWebView(it) }
+            containerRef?.let { browserController.detachFromContainer(it) }
         }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // URL bar + screenshot QA action
         Surface(color = AkiraSurface) {
             Row(
                 modifier = Modifier
@@ -75,7 +70,7 @@ fun BrowserQaScreen(
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
-                    placeholder = { Text("http://127.0.0.1:3000 atau URL") },
+                    placeholder = { Text("http://127.0.0.1:8080 atau URL") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -84,7 +79,9 @@ fun BrowserQaScreen(
                 }) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Go", tint = AkiraAccent)
                 }
-                IconButton(onClick = { webViewRef?.reload() }) {
+                IconButton(onClick = {
+                    scope.launch { browserController.reload() }
+                }) {
                     Icon(Icons.Default.Refresh, contentDescription = "Reload")
                 }
                 IconButton(onClick = {
@@ -110,53 +107,58 @@ fun BrowserQaScreen(
             )
         }
 
-        // Embedded Android WebView controlled by both user and AI agent
+        // Hosts the persistent WebView when visible; leaving this tab keeps the WebView alive in background
         AndroidView(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.allowFileAccess = true
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            if (!url.isNullOrBlank()) browserController.onUrlChanged(url)
-                        }
-                    }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
-                            if (cm != null) {
-                                browserController.appendConsoleLog("[${cm.messageLevel()}] ${cm.message()}")
-                            }
-                            return super.onConsoleMessage(cm)
-                        }
-                    }
-                    webViewRef = this
-                    browserController.attachWebView(this)
-                    if (currentUrl != "about:blank") loadUrl(currentUrl)
+                FrameLayout(ctx).also { frame ->
+                    containerRef = frame
+                    browserController.attachToContainer(frame)
+                }
+            },
+            update = { frame ->
+                if (frame.childCount == 0) {
+                    browserController.attachToContainer(frame)
                 }
             }
         )
 
-        // Console log tray
         Surface(
             color = AkiraSurface,
             border = BorderStroke(1.dp, AkiraBorder),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(110.dp)
+                .height(115.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(8.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Text("Console Logs (${consoleLogs.size})", style = MaterialTheme.typography.labelSmall, color = AkiraAccent)
-                consoleLogs.takeLast(20).forEach { line ->
-                    Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = AkiraTextSecondary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Console Logs (${consoleLogs.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AkiraAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { browserController.clearConsoleLogs() }) {
+                        Icon(Icons.Default.ClearAll, contentDescription = "Clear logs")
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    consoleLogs.takeLast(25).forEach { line ->
+                        Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = AkiraTextSecondary)
+                    }
                 }
             }
         }

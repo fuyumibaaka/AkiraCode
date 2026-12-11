@@ -30,7 +30,7 @@ data class ProviderProfile(
     val fastModel: String = "",
     val visionModel: String = "",
     val temperature: Float = 0.2f,
-    val maxTokens: Int = 4096
+    val maxTokens: Int = 16384
 )
 
 @Serializable
